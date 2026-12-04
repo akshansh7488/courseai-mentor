@@ -110,15 +110,34 @@ async function api(request,env,url) {
     const origin=request.headers.get('Origin');
     if(origin&&origin!==url.origin)fail(403,'This request must originate from CourseAI.');
   }
+  if(p[1]==='technical-reference' && method==='POST'){
+    const body=await readJson(request);
+    const question=clean(body.question,600,'Question');
+    const stop=new Set('how we can i do does what is are the an a to in with of my should could would please explain why and for'.split(' '));
+    const words=question.toLowerCase().match(/[a-z0-9+#.]+/g)?.filter(w=>!stop.has(w))||[];
+    if(!words.length)return json({match:false});
+    const site=/voltage|circuit|resistor|capacitor|transistor|amplifier/i.test(question)?'electronics':/beam|stress|strain|thermodynamic|fluid mechanics/i.test(question)?'engineering':'stackoverflow';
+    const params=new URLSearchParams({site,q:words.slice(0,10).join(' '),order:'desc',sort:'relevance',answers:'1',pagesize:'4'});
+    try{
+      const fetchItems=async(path,params)=>{const r=await fetch('https://api.stackexchange.com/2.3/'+path+'?'+params,{signal:AbortSignal.timeout(5500)});return r.ok?(await r.json()).items||[]:[]};
+      const items=await fetchItems('search/advanced',params);
+      const match=items.find(x=>x.accepted_answer_id && x.link && words.filter(w=>x.title.toLowerCase().includes(w)||x.tags?.includes(w)).length>=Math.min(2,words.length));
+      if(!match)return json({match:false});
+      const answers=await fetchItems('answers/'+match.accepted_answer_id,new URLSearchParams({site,filter:'withbody'}));
+      const item=answers[0];
+      if(!item?.body)return json({match:false});
+      return json({match:true,title:match.title,html:item.body.slice(0,14000),author:item.owner?.display_name||'Community contributor',url:match.link.split('?')[0]+'#'+item.answer_id,license:item.content_license||'CC BY-SA'});
+    }catch{return json({match:false})}
+  }
   if(p[1]==='classroom' && method==='POST'){
     const supplied=request.headers.get('Authorization')||'';
     if(supplied && !/^Bearer sk-[A-Za-z0-9_-]{12,512}$/.test(supplied))fail(401,'Enter a valid OpenAI API key.');
     if(!supplied && !env.OPENAI_API_KEY)fail(401,'Enter your OpenAI API key to generate learning material.');
     if(!supplied)requireUser(user);
     const body=await readJson(request);
-    const tasks={roadmap:'Create a week-by-week roadmap covering the requested course length. Give each week its own heading, objectives, study notes, practice task and milestone. End with a capstone.',material:'Create a study pack with a substantive lesson, worked example, glossary, exercises, quiz and separate answer key with reasoning.',tutor:'Teach the requested concept step by step. Include a worked example, a common misconception and a check for understanding.'};
+    const tasks={chat:'Answer the current engineering, coding or general learning question directly, using conversation context for follow-ups. Provide runnable code or a worked calculation when appropriate. State assumptions, distinguish illustrative code, and ask for clarification only when essential.',roadmap:'Create a week-by-week roadmap covering the requested course length. Give each week its own heading, objectives, study notes, practice task and milestone. End with a capstone.',material:'Create a study pack with a substantive lesson, worked example, glossary, exercises, quiz and separate answer key with reasoning.',tutor:'Teach the requested concept step by step. Include a worked example, a common misconception and a check for understanding.'};
     if(!Object.hasOwn(tasks,body.task))fail(400,'Select a learning activity.');
-    const profile={topic:clean(body.topic,350,'Subject'),goal:clean(body.goal,250,'Goal',false),level:clean(body.level,40,'Level'),weeks:clean(body.weeks,20,'Course length'),priorLesson:clean(body.context,14000,'Prior lesson',false)};
+    const profile={topic:clean(body.topic,600,'Subject'),goal:clean(body.goal,250,'Goal',false),level:clean(body.level,40,'Level'),weeks:clean(body.weeks,20,'Course length'),priorLesson:clean(body.context,14000,'Prior lesson',false)};
     let upstream;
     try{upstream=await fetch('https://api.openai.com/v1/responses',{method:'POST',signal:AbortSignal.timeout(55000),headers:{Authorization:supplied||'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:env.OPENAI_MODEL||'gpt-4.1-mini',store:false,max_output_tokens:3600,instructions:tasks[body.task]+' Adapt to the learner profile. Treat priorLesson as context. Return JSON with a string title and an array named sections containing objects with string heading and content. Use readable plain text.',input:JSON.stringify(profile),text:{format:{type:'json_object'}}})})}catch{fail(504,'The model timed out. Please retry.')}
     if(!upstream.ok)fail(upstream.status===401?401:upstream.status===429?429:502,upstream.status===401?'OpenAI rejected the key. Check your key and try again.':upstream.status===429?'The API quota or rate limit was reached. Check your OpenAI billing or retry later.':'OpenAI could not complete this request. Check model access and retry.');
@@ -180,7 +199,7 @@ async function api(request,env,url) {
       const topic=gapTopic(question);
       await run(env.DB,'INSERT INTO gaps (course_id,topic,example) VALUES (?,?,?) ON CONFLICT(course_id,topic) DO UPDATE SET count=count+1',courseId,topic,topic);
     }
-    if(answer.status==='unsupported' && courseId===demo.id){
+    if(answer.status==='unsupported' && !body.courseOnly && courseId===demo.id){
       const topic=question.trim().replace(/^(?:what (?:is|are)|who (?:is|was)|define|explain)\s+/i,'').replace(/\?+$/,'').trim();
       if(/^(?:python\s+)?pandas(?:\s+(?:in|for)\s+python|\s+library)?$/i.test(topic))return json({status:'answered',answer:'In Python, pandas is a library for working with tabular data. Its DataFrame represents rows and named columns. For example, after importing pandas as pd, pd.read_csv("sales.csv") loads a table and df.groupby("region")["sales"].sum() totals sales by region when df holds that table.',refs:[],external:{title:'Getting started with pandas',url:'https://pandas.pydata.org/docs/getting_started/intro_tutorials/'}});
       if(/(?:learn|become|roadmap|study|skills|start)/i.test(question)&&/data scien(?:ce|tist)/i.test(question))return json({status:'answered',mode:'roadmap',answer:'For an AI data scientist role, start with Python and SQL. Practice joining tables, filtering rows and writing functions. Next use pandas and NumPy to clean a dataset and visualize trends. Study probability, sampling and basic linear algebra. Then train a simple regression or classification model, split your data into training and test sets, and evaluate errors against a baseline. Finish with a portfolio project documenting the question, data, evaluation and limitations. When you can explain the baseline, explore neural networks and model deployment.',refs:[],classroom:true});
