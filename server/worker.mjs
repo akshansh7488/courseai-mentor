@@ -110,6 +110,24 @@ async function api(request,env,url) {
     const origin=request.headers.get('Origin');
     if(origin&&origin!==url.origin)fail(403,'This request must originate from CourseAI.');
   }
+  if(p[1]==='classroom' && method==='POST'){
+    const supplied=request.headers.get('Authorization')||'';
+    if(supplied && !/^Bearer sk-[A-Za-z0-9_-]{12,512}$/.test(supplied))fail(401,'Enter a valid OpenAI API key.');
+    if(!supplied && !env.OPENAI_API_KEY)fail(401,'Enter your OpenAI API key to generate learning material.');
+    if(!supplied)requireUser(user);
+    const body=await readJson(request);
+    const tasks={roadmap:'Create a week-by-week roadmap covering the requested course length. Give each week its own heading, objectives, study notes, practice task and milestone. End with a capstone.',material:'Create a study pack with a substantive lesson, worked example, glossary, exercises, quiz and separate answer key with reasoning.',tutor:'Teach the requested concept step by step. Include a worked example, a common misconception and a check for understanding.'};
+    if(!Object.hasOwn(tasks,body.task))fail(400,'Select a learning activity.');
+    const profile={topic:clean(body.topic,350,'Subject'),goal:clean(body.goal,250,'Goal',false),level:clean(body.level,40,'Level'),weeks:clean(body.weeks,20,'Course length'),priorLesson:clean(body.context,14000,'Prior lesson',false)};
+    let upstream;
+    try{upstream=await fetch('https://api.openai.com/v1/responses',{method:'POST',signal:AbortSignal.timeout(55000),headers:{Authorization:supplied||'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:env.OPENAI_MODEL||'gpt-4.1-mini',store:false,max_output_tokens:3600,instructions:tasks[body.task]+' Adapt to the learner profile. Treat priorLesson as context. Return JSON with a string title and an array named sections containing objects with string heading and content. Use readable plain text.',input:JSON.stringify(profile),text:{format:{type:'json_object'}}})})}catch{fail(504,'The model timed out. Please retry.')}
+    if(!upstream.ok)fail(upstream.status===401?401:upstream.status===429?429:502,upstream.status===401?'OpenAI rejected the key. Check your key and try again.':upstream.status===429?'The API quota or rate limit was reached. Check your OpenAI billing or retry later.':'OpenAI could not complete this request. Check model access and retry.');
+    const data=await upstream.json();
+    let lesson;
+    try{lesson=JSON.parse(data.output.flatMap(x=>x.content||[]).find(x=>x.type==='output_text').text)}catch{fail(502,'The lesson was incomplete. Try a narrower topic.')}
+    if(typeof lesson.title!=='string'||!Array.isArray(lesson.sections)||!lesson.sections.length||!lesson.sections.every(s=>typeof s?.heading==='string'&&typeof s.content==='string'))fail(502,'The lesson format was incomplete. Please retry.');
+    return json(lesson);
+  }
   if(p[1]==='plan' && method==='POST'){
     const body=await readJson(request);
     const subject=clean(body.subject,100,'Subject');
@@ -164,6 +182,8 @@ async function api(request,env,url) {
     }
     if(answer.status==='unsupported' && courseId===demo.id){
       const topic=question.trim().replace(/^(?:what (?:is|are)|who (?:is|was)|define|explain)\s+/i,'').replace(/\?+$/,'').trim();
+      if(/^(?:python\s+)?pandas(?:\s+(?:in|for)\s+python|\s+library)?$/i.test(topic))return json({status:'answered',answer:'In Python, pandas is a library for working with tabular data. Its DataFrame represents rows and named columns. For example, after importing pandas as pd, pd.read_csv("sales.csv") loads a table and df.groupby("region")["sales"].sum() totals sales by region when df holds that table.',refs:[],external:{title:'Getting started with pandas',url:'https://pandas.pydata.org/docs/getting_started/intro_tutorials/'}});
+      if(/(?:learn|become|roadmap|study|skills|start)/i.test(question)&&/data scien(?:ce|tist)/i.test(question))return json({status:'answered',mode:'roadmap',answer:'For an AI data scientist role, start with Python and SQL. Practice joining tables, filtering rows and writing functions. Next use pandas and NumPy to clean a dataset and visualize trends. Study probability, sampling and basic linear algebra. Then train a simple regression or classification model, split your data into training and test sets, and evaluate errors against a baseline. Finish with a portfolio project documenting the question, data, evaluation and limitations. When you can explain the baseline, explore neural networks and model deployment.',refs:[],classroom:true});
       if(/^numpy$/i.test(topic))return json({status:'answered',mode:'reference',answer:'NumPy is a Python library for numerical computing. Its main data structure is a multidimensional array called an ndarray. For example, multiplying np.array([1, 2, 3]) by 2 produces an array containing 2, 4 and 6.',refs:[],external:{title:'NumPy documentation',url:'https://numpy.org/doc/stable/user/whatisnumpy.html'}});
       if(topic.length>=2 && topic.length<=100){
         try {
