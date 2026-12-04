@@ -110,6 +110,22 @@ async function api(request,env,url) {
     const origin=request.headers.get('Origin');
     if(origin&&origin!==url.origin)fail(403,'This request must originate from CourseAI.');
   }
+  if(p[1]==='plan' && method==='POST'){
+    const body=await readJson(request);
+    const subject=clean(body.subject,100,'Subject');
+    const goal=clean(body.goal,160,'Goal',false);
+    const profile={subject,goal,level:body.level==='Intermediate'?'Intermediate':'Beginner',weeklyMinutes:[60,120,240].includes(body.pace)?body.pace:120};
+    if(env.OPENAI_API_KEY){
+      const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:env.OPENAI_MODEL||'gpt-4.1-mini',store:false,instructions:'Create four progressive educational lessons for the supplied learner profile. Return JSON with a lessons property containing four arrays of five strings: title, teaching note with worked example, independent exercise, quiz question, explained answer.',input:JSON.stringify(profile),text:{format:{type:'json_object'}}})});
+      if(response.ok){const output=await response.json();try{const {lessons}=JSON.parse(output.output.flatMap(x=>x.content||[]).find(x=>x.type==='output_text').text);if(lessons.length===4&&lessons.every(x=>Array.isArray(x)&&x.length===5&&x.every(t=>typeof t==='string'&&t.trim())))return json({lessons,mode:'AI curriculum'});}catch{}}
+    }
+    const params=new URLSearchParams({action:'query',format:'json',generator:'search',gsrsearch:subject,gsrlimit:'4',prop:'extracts|info',inprop:'url',exintro:'1',explaintext:'1',exsentences:'3',formatversion:'2'});
+    const response=await fetch('https://en.wikipedia.org/w/api.php?'+params,{headers:{'User-Agent':'CourseAI-Mentor/1.0 (https://github.com/akshansh7488/courseai-mentor)'}});
+    if(!response.ok)fail(503,'Reference search is temporarily unavailable. Please try a catalog course.');
+    const pages=((await response.json()).query?.pages||[]).filter(p=>p.extract).sort((a,b)=>a.index-b.index);
+    if(!pages.length)fail(404,'No learning material found. Try a more specific subject.');
+    return json({mode:'Reference-based reading plan',lessons:pages.map((p,i)=>[p.title,p.extract,'Use this reading to '+(i?'compare two concepts':'write a short explanation')+(goal?' for your goal: '+goal:'.'),'How would you summarize '+p.title+' in your own words?',p.extract.split(/(?<=\.)\s+/)[0]]),references:pages.map(p=>p.fullurl)});
+  }
   if(p[1]==='session'&&method==='GET')return json({user,model:Boolean(env.OPENAI_API_KEY),demo,available:Boolean(env.DB)});
   if(!env.DB&&p[1]!=='courses')fail(503,'Course storage is not configured.');
   if(p[1]==='courses'&&p.length===2&&method==='GET'){
