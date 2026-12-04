@@ -162,6 +162,18 @@ async function api(request,env,url) {
       const topic=gapTopic(question);
       await run(env.DB,'INSERT INTO gaps (course_id,topic,example) VALUES (?,?,?) ON CONFLICT(course_id,topic) DO UPDATE SET count=count+1',courseId,topic,topic);
     }
+    if(answer.status==='unsupported' && courseId===demo.id){
+      const topic=question.trim().replace(/^(?:what (?:is|are)|who (?:is|was)|define|explain)\s+/i,'').replace(/\?+$/,'').trim();
+      if(/^numpy$/i.test(topic))return json({status:'answered',mode:'reference',answer:'NumPy is a Python library for numerical computing. Its main data structure is a multidimensional array called an ndarray. For example, multiplying np.array([1, 2, 3]) by 2 produces an array containing 2, 4 and 6.',refs:[],external:{title:'NumPy documentation',url:'https://numpy.org/doc/stable/user/whatisnumpy.html'}});
+      if(topic.length>=2 && topic.length<=100){
+        try {
+          const params=new URLSearchParams({action:'query',format:'json',formatversion:'2',prop:'extracts|info',inprop:'url',exintro:'1',explaintext:'1',exsentences:'2',redirects:'1',titles:topic});
+          const response=await fetch('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(4000),headers:{'User-Agent':'CourseAI-Mentor/1.0 (https://github.com/akshansh7488/courseai-mentor)'}});
+          const page=response.ok && (await response.json()).query?.pages?.[0];
+          if(page?.extract && page.fullurl?.startsWith('https://en.wikipedia.org/'))return json({status:'answered',mode:'reference',answer:page.extract,refs:[],external:{title:page.title+' · Wikipedia (CC BY-SA)',url:page.fullurl}});
+        }catch{}
+      }
+    }
     return json(answer);
   }
   if(action==='sources'&&method==='GET'&&resource){
