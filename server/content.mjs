@@ -19,9 +19,8 @@ export const demoSources = [
 export const latest = source => source.versions.at(-1);
 export const formatTime = seconds => `${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`;
 const stop = new Set('a an and are as at be by can could did do does explain for from how i in is it me of on or please show should that the their this to use was what when where which who why will with would you your'.split(' '));
-const synonyms = { 'búsqueda':'search','binaria':'binary','ordenada':'sorted','ordenado':'sorted','लॉग':'log','बाइनरी':'binary','सर्च':'search','खोज':'search','क्रमबद्ध':'sorted','समय':'time','जटिलता':'complexity','mitad':'half','tiempo':'time','complejidad':'complexity', 'logarithmic':'log','complexity':'big', 'sorting':'sorted','ordered':'sorted','order':'sorted','halving':'half','halve':'half' };
-export const keywords = input => [...new Set(input.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)?.map(x=>synonyms[x]||x).filter(x=>x.length>1&&!stop.has(x)) || [])];
-export function retrieve(question,sources) {
+export const keywords = input => [...new Set(input.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)?.filter(x=>x.length>1&&!stop.has(x)) || [])];
+export function retrieve(question,sources,{loose=false}={}) {
   const terms=keywords(question);
   if (!terms.length) return [];
   const hits=[];
@@ -32,16 +31,10 @@ export function retrieve(question,sources) {
       const title=new Set(keywords(source.title));
       const count=terms.filter(t=>body.has(t)).length;
       const titleCount=terms.filter(t=>title.has(t)).length;
-      if (!count || (terms.length>=3 && count < 2)) continue;
+      if (loose ? count+titleCount<1 : count<2) continue;
       hits.push({score:count*3+titleCount*.45,id:source.id,title:source.title,kind:source.kind,number:version.number,index,...passage});
     }
   }
   hits.sort((a,b)=>b.score-a.score);
-  return hits.filter(x=>x.score>=Math.max(3,(hits[0]?.score||0)*.52)).slice(0,5);
-}
-export function answerFromEvidence(question,hits) {
-  if (!hits.length) return { status:'unsupported', answer:'I couldn’t find enough evidence in this course to answer that. Try rephrasing with a lesson term or switch to another course.', refs:[] };
-  const top=hits[0];
-  const other=hits.find(hit=>hit.id!==top.id && hit.score >= top.score*.65);
-  return {status:'answered',answer:top.text,refs:(other?[top,other]:[top]).map(({score,...ref})=>ref),mode:'extractive'};
+  return hits.slice(0,loose?6:2).map(({score,...ref})=>ref);
 }
