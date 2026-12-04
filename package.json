@@ -1,0 +1,1 @@
+{"name":"courseai-mentor","version":"1.0.0","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"build":"node scripts/build.mjs","dev":"npm run build && node scripts/dev.mjs","test":"npm run build && node --test"},"dependencies":{"pdfjs-dist":"^5.4.624"}}

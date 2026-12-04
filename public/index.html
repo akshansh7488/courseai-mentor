@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Ask questions about your course, get grounded answers, and jump straight to the evidence.">
+  <meta name="theme-color" content="#f8f7fc">
+  <title>CourseAI — Your course, in conversation</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="app">
+  <header class="topbar">
+    <a class="brand" href="/" data-route="mentor"><span class="brand-mark" data-icon="brand"></span>Course<span>AI</span></a>
+    <div class="top-context"><span class="top-divider"></span><span>Learning workspace</span></div>
+    <div class="top-actions" id="top-actions"><a class="button primary compact" href="/login" data-route="login">Sign in</a></div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Workspace navigation">
+      <div class="section-label">WORKSPACE</div>
+      <nav id="navigation">
+        <a href="/" data-route="mentor" class="active"><i data-icon="sparkles"></i>Course mentor</a>
+        <a href="/sources" data-route="sources"><i data-icon="library"></i>Sources</a>
+        <a href="/saved" data-route="saved"><i data-icon="bookmark"></i>Saved answers<span id="saved-count"></span></a>
+        <a href="/instructor" data-route="instructor"><i data-icon="sliders"></i>Instructor studio</a>
+      </nav>
+      <div class="section-label course-label">YOUR COURSES</div>
+      <div id="course-list"></div>
+      <div class="sidebar-bottom"><span class="small-icon" data-icon="shield"></span><div><strong>Source-grounded answers</strong><small>Every citation opens its evidence.</small></div></div>
+    </aside>
+    <main id="main" tabindex="-1"><div class="loader">Opening your workspace…</div></main>
+  </div>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
